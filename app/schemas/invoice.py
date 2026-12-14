@@ -76,6 +76,9 @@ class InvoiceBase(SQLModel):
 
 
 class InvoiceCreate(InvoiceBase):
+    # Leave out (or send "") to get the next number in the series. A number
+    # typed in by hand must follow GST rules and be unused this financial year.
+    invoice_number: str | None = Field(default=None, max_length=50)
     customer_id: uuid.UUID
     items: list[InvoiceItemData] = []
     discount_type: Literal["percent", "flat"] | None = None
@@ -123,6 +126,12 @@ class InvoicePublic(InvoiceBase):
 
 class InvoiceWithCustomer(InvoicePublic):
     customer: CustomerPublic | None = None
+
+
+class NextDocumentNumber(SQLModel):
+    document_type: DocumentType
+    financial_year: str
+    invoice_number: str
 
 
 class InvoicesPublic(SQLModel):

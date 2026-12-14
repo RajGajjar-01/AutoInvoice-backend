@@ -138,7 +138,9 @@ def _service():
     repo.create = AsyncMock(side_effect=lambda data, owner_id: data)
     repo.update = AsyncMock(side_effect=lambda invoice, data: data)
     customer_repo = MagicMock()
-    return InvoiceService(repo, customer_repo), repo, customer_repo
+    number_repo = MagicMock()
+    number_repo.claim = AsyncMock(return_value=True)
+    return InvoiceService(repo, customer_repo, number_repo), repo, customer_repo
 
 
 class TestInvoiceServiceTotals:

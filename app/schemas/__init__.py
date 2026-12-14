@@ -31,6 +31,7 @@ from app.schemas.invoice import (
     InvoiceStatus,
     InvoiceUpdate,
     InvoiceWithCustomer,
+    NextDocumentNumber,
 )
 from app.schemas.invoice_send import (
     SendEmailRequest,
@@ -121,6 +122,7 @@ __all__ = [
     "InvoiceStatus",
     "InvoiceUpdate",
     "InvoiceWithCustomer",
+    "NextDocumentNumber",
     "InvoiceTemplateCreate",
     "InvoiceTemplateKind",
     "InvoiceTemplatePublic",

@@ -16,6 +16,7 @@ from app.core.db import async_engine
 from app.models import User
 from app.repositories.company_settings_repository import CompanySettingsRepository
 from app.repositories.customer_repository import CustomerRepository
+from app.repositories.document_number_repository import DocumentNumberRepository
 from app.repositories.invoice_repository import InvoiceRepository
 from app.repositories.invoice_template_repository import InvoiceTemplateRepository
 from app.repositories.item_repository import ItemRepository
@@ -246,7 +247,11 @@ InvoiceTemplateServiceDep = Annotated[
 
 
 def get_invoice_service(session: SessionDep) -> InvoiceService:
-    return InvoiceService(InvoiceRepository(session), CustomerRepository(session))
+    return InvoiceService(
+        InvoiceRepository(session),
+        CustomerRepository(session),
+        DocumentNumberRepository(session),
+    )
 
 
 InvoiceServiceDep = Annotated[InvoiceService, Depends(get_invoice_service)]

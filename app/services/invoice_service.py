@@ -1,4 +1,5 @@
 import uuid
+from datetime import date
 from typing import Any
 
 from app.core.security import decrypt_field, encrypt_field
@@ -7,9 +8,11 @@ from app.exceptions import ForbiddenError, NotFoundError
 from app.models import Invoice
 from app.repositories.base import get_owned
 from app.repositories.customer_repository import CustomerRepository
+from app.repositories.document_number_repository import DocumentNumberRepository
 from app.repositories.invoice_repository import InvoiceRepository
 from app.schemas import InvoiceCreate, InvoiceUpdate
 
+from . import document_numbers
 from .invoice_totals import compute_invoice_totals
 
 # Fields that change the money math. An update that touches any of them makes
@@ -61,10 +64,21 @@ def decrypt_bank_details(
 
 class InvoiceService:
     def __init__(
-        self, repo: InvoiceRepository, customer_repo: CustomerRepository
+        self,
+        repo: InvoiceRepository,
+        customer_repo: CustomerRepository,
+        number_repo: DocumentNumberRepository,
     ) -> None:
         self.repo = repo
         self.customer_repo = customer_repo
+        self.number_repo = number_repo
+
+    async def next_number(
+        self, owner_id: uuid.UUID, document_type: str, day: date
+    ) -> tuple[str, int]:
+        return await document_numbers.preview(
+            self.number_repo, owner_id, document_type, day
+        )
 
     async def get_owned(self, invoice_id: uuid.UUID, owner_id: uuid.UUID) -> Invoice:
         return await get_owned(self.repo, invoice_id, owner_id, "Invoice not found")
@@ -119,6 +133,23 @@ class InvoiceService:
             invoice_data.pop(key, None)
         invoice_data.update(compute_invoice_totals(invoice_data).persisted())
 
+        # The number is taken in the same transaction as the insert, which
+        # commits both: a failed save leaves the series untouched.
+        doc_type = invoice_data["document_type"]
+        manual = (invoice_in.invoice_number or "").strip()
+        if manual:
+            number = document_numbers.validate_number(
+                manual, document_numbers.type_name(doc_type)
+            )
+            await document_numbers.claim(
+                self.number_repo, owner_id, doc_type, invoice_in.invoice_date, number
+            )
+        else:
+            number = await document_numbers.allocate(
+                self.number_repo, owner_id, doc_type, invoice_in.invoice_date
+            )
+        invoice_data["invoice_number"] = number
+
         return await self.repo.create(invoice_data, owner_id)
 
     async def update(
@@ -128,6 +159,11 @@ class InvoiceService:
         update_data = invoice_in.model_dump(exclude_unset=True)
         for key in _COMPUTED_FIELDS:
             update_data.pop(key, None)
+        for key in ("invoice_number", "document_type", "invoice_date"):
+            if key in update_data and update_data[key] is None:
+                del update_data[key]
+        if {"invoice_number", "document_type", "invoice_date"} & update_data.keys():
+            await self._claim_changed_number(invoice, owner_id, update_data)
 
         if update_data.get("items") is not None:
             update_data["items"] = _dump_items(update_data["items"])
@@ -153,6 +189,31 @@ class InvoiceService:
 
         update_data["updated_at"] = get_datetime_utc()
         return await self.repo.update(invoice, update_data)
+
+    async def _claim_changed_number(
+        self, invoice: Invoice, owner_id: uuid.UUID, update_data: dict[str, Any]
+    ) -> None:
+        """A new number, or the old one moving to another document type or
+        financial year, must be unused there. The old number stays used."""
+        old_type = document_numbers.type_name(invoice.document_type)
+        new_type = document_numbers.type_name(
+            update_data.get("document_type", invoice.document_type)
+        )
+        new_date = update_data.get("invoice_date", invoice.invoice_date)
+        number = update_data.get("invoice_number", invoice.invoice_number)
+        changed = document_numbers.number_key(number) != document_numbers.number_key(
+            invoice.invoice_number
+        )
+        if changed:
+            number = document_numbers.validate_number(number, new_type)
+            update_data["invoice_number"] = number
+        moved = new_type != old_type or document_numbers.financial_year(
+            new_date
+        ) != document_numbers.financial_year(invoice.invoice_date)
+        if changed or moved:
+            await document_numbers.claim(
+                self.number_repo, owner_id, new_type, new_date, number
+            )
 
     async def delete(self, invoice_id: uuid.UUID, owner_id: uuid.UUID) -> None:
         invoice = await self.get_owned(invoice_id, owner_id)

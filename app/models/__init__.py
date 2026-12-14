@@ -1,5 +1,6 @@
 from app.models.company_settings import CompanySettings
 from app.models.customer import Customer
+from app.models.document_number import DocumentCounter, IssuedDocumentNumber
 from app.models.invoice import Invoice
 from app.models.invoice_template import InvoiceTemplate
 from app.models.item import Item
@@ -18,4 +19,6 @@ __all__ = [
     "InvoiceTemplate",
     "CompanySettings",
     "Notification",
+    "DocumentCounter",
+    "IssuedDocumentNumber",
 ]

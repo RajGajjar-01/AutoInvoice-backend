@@ -1,6 +1,7 @@
 import html
 import re
 import uuid
+from datetime import date
 from typing import Any, Literal
 from urllib.parse import quote
 
@@ -20,6 +21,7 @@ from app.api.deps import (
     UserServiceDep,
     WhatsAppServiceDep,
 )
+from app.core.time import get_datetime_utc
 from app.exceptions import NotFoundError
 from app.models import CompanySettings, Invoice
 from app.schemas import (
@@ -31,10 +33,12 @@ from app.schemas import (
     InvoiceStatus,
     InvoiceUpdate,
     InvoiceWithCustomer,
+    NextDocumentNumber,
     SendEmailRequest,
     SendReminderRequest,
     SendWhatsAppRequest,
 )
+from app.services.document_numbers import financial_year_label
 from app.services.gmail_service import send_email as send_gmail_email
 from app.services.invoice_pdf_service import (
     BUILT_IN_TEMPLATES,
@@ -63,6 +67,26 @@ async def get_dashboard_stats(
 ) -> Any:
     stats = await invoice_service.get_dashboard_stats(current_user.id, document_type)
     return DashboardStats(**stats)
+
+
+@router.get("/next-number", response_model=NextDocumentNumber)
+async def get_next_number(
+    current_user: CurrentPrincipal,
+    invoice_service: InvoiceServiceDep,
+    document_type: DocumentType = DocumentType.invoice,
+    invoice_date: date | None = None,
+) -> Any:
+    """The number the next saved document of this type will get (a preview:
+    nothing is used up). `invoice_date` picks the financial year; default today."""
+    day = invoice_date or get_datetime_utc().date()
+    number, year = await invoice_service.next_number(
+        current_user.id, document_type.value, day
+    )
+    return NextDocumentNumber(
+        document_type=document_type,
+        financial_year=financial_year_label(year),
+        invoice_number=number,
+    )
 
 
 @router.get("/", response_model=InvoicesPublic)
